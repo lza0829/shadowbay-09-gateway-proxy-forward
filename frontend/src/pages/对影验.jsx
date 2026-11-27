@@ -10,7 +10,7 @@ export default function 对影验() {
   return (
     <div>
       <h2 className="题">对影验</h2>
-      <p className="述">影子已齐、无在途/积压、凭证与最近轮一致 → 通过。</p>
+      <p className="述">影子已齐、无在途/积压、凭证与最近轮一致 → 通过。经网关的代理令按代理口径解释，不因旧指纹误判。</p>
       <div className="行">
         <button className="主钮" onClick={刷}>
           重验
@@ -24,6 +24,7 @@ export default function 对影验() {
             <th>对齐</th>
             <th>在线</th>
             <th>指纹</th>
+            <th>有效代理</th>
             <th>说明</th>
           </tr>
         </thead>
@@ -38,6 +39,7 @@ export default function 对影验() {
               <td>{r.对齐态}</td>
               <td>{r.在线}</td>
               <td className="淡">{r.凭证指纹}</td>
+              <td className={r.有效代理 ? "好" : "淡"}>{r.有效代理 ?? 0}</td>
               <td className="淡">{r.说明}</td>
             </tr>
           ))}

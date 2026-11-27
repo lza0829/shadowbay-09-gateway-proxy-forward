@@ -6,6 +6,7 @@ import 影子台 from "./pages/影子台.jsx";
 import 指令廊 from "./pages/指令廊.jsx";
 import 断线补投 from "./pages/断线补投.jsx";
 import 凭证轮 from "./pages/凭证轮.jsx";
+import 网关代理 from "./pages/网关代理.jsx";
 import 对影验 from "./pages/对影验.jsx";
 
 const 链 = [
@@ -15,6 +16,7 @@ const 链 = [
   ["/指令廊", "指令廊"],
   ["/断线补投", "断线补投"],
   ["/凭证轮", "凭证轮"],
+  ["/网关代理", "网关代理"],
   ["/对影验", "对影验"],
 ];
 
@@ -48,6 +50,7 @@ export default function App() {
           <Route path="/指令廊" element={<指令廊 />} />
           <Route path="/断线补投" element={<断线补投 />} />
           <Route path="/凭证轮" element={<凭证轮 />} />
+          <Route path="/网关代理" element={<网关代理 />} />
           <Route path="/对影验" element={<对影验 />} />
         </Routes>
       </main>

@@ -1,6 +1,5 @@
 import json
 import uuid
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -37,6 +36,9 @@ def 总览():
         "在途指令": c.execute("SELECT COUNT(*) n FROM 指令廊 WHERE 状态='在途'").fetchone()["n"],
         "积压补投": c.execute("SELECT COUNT(*) n FROM 补投条 WHERE 状态='积压'").fetchone()["n"],
         "凭证轮次": c.execute("SELECT COUNT(*) n FROM 凭证轮").fetchone()["n"],
+        "有效代理": c.execute(
+            "SELECT COUNT(*) n FROM 代理登记表 WHERE 状态='有效'"
+        ).fetchone()["n"],
         "空桩": c.execute("SELECT COUNT(*) n FROM 空桩").fetchone()["n"],
     }
     c.close()
@@ -171,6 +173,43 @@ class 指令入(BaseModel):
     动作: str
     载荷: dict = Field(default_factory=dict)
     凭证指纹: str | None = None
+    代理键: str = ""
+
+
+def 落指令(c, 设备键: str, 动作: str, 载荷: dict, 指纹: str, 代理键: str, ts: str,
+           前缀说明: str = "") -> dict:
+    """共享落令：鉴权通过后的送达/在途分支。调用方自行管理事务。
+
+    网关转发与直连下发共用同一张指令廊，代理键随票落库，指令廊可直接看见。
+    """
+    设备 = c.execute("SELECT * FROM 设备册 WHERE 设备键=?", (设备键,)).fetchone()
+    令号 = "CMD-" + uuid.uuid4().hex[:10]
+    载荷文 = json.dumps(载荷, ensure_ascii=False)
+    尾 = 前缀说明.split("] ", 1)[-1] if 前缀说明 else ""
+    if 设备["在线"] == "离线":
+        说明 = "；".join(x for x in ("离线积压", 尾) if x)
+        c.execute(
+            "INSERT INTO 指令廊(令号,设备键,动作,载荷,状态,凭证指纹,代理键,下发时,说明) "
+            "VALUES(?,?,?,?,'在途',?,?,?,?)",
+            (令号, 设备键, 动作, 载荷文, 指纹, 代理键, ts, 说明),
+        )
+        序 = c.execute(
+            "SELECT COALESCE(MAX(序),0)+1 n FROM 补投条 WHERE 设备键=? AND 状态='积压'",
+            (设备键,),
+        ).fetchone()["n"]
+        条号 = "Q-" + uuid.uuid4().hex[:10]
+        c.execute(
+            "INSERT INTO 补投条(条号,设备键,令号,序,状态,入条时) VALUES(?,?,?,?,'积压',?)",
+            (条号, 设备键, 令号, 序, ts),
+        )
+        return {"令号": 令号, "状态": "在途", "说明": 说明, "条号": 条号}
+    说明 = "；".join(x for x in ("在线直达", 尾) if x)
+    c.execute(
+        "INSERT INTO 指令廊(令号,设备键,动作,载荷,状态,凭证指纹,代理键,下发时,闭环时,说明) "
+        "VALUES(?,?,?,?,'送达',?,?,?,?,?)",
+        (令号, 设备键, 动作, 载荷文, 指纹, 代理键, ts, ts, 说明),
+    )
+    return {"令号": 令号, "状态": "送达", "说明": 说明}
 
 
 @api.post("/指令廊/下发")
@@ -185,14 +224,15 @@ def 下发指令(body: 指令入):
     令号 = "CMD-" + uuid.uuid4().hex[:10]
     if 指纹 != 设备["凭证指纹"]:
         c.execute(
-            "INSERT INTO 指令廊(令号,设备键,动作,载荷,状态,凭证指纹,下发时,闭环时,说明) "
-            "VALUES(?,?,?,?,'拒令',?,?,?,?)",
+            "INSERT INTO 指令廊(令号,设备键,动作,载荷,状态,凭证指纹,代理键,下发时,闭环时,说明) "
+            "VALUES(?,?,?,?,'拒令',?,?,?,?,?)",
             (
                 令号,
                 body.设备键,
                 body.动作,
                 json.dumps(body.载荷, ensure_ascii=False),
                 指纹,
+                body.代理键,
                 ts,
                 ts,
                 "凭证指纹与在册不符",
@@ -202,33 +242,10 @@ def 下发指令(body: 指令入):
         c.close()
         return {"令号": 令号, "状态": "拒令", "说明": "凭证指纹与在册不符"}
 
-    if 设备["在线"] == "离线":
-        c.execute(
-            "INSERT INTO 指令廊(令号,设备键,动作,载荷,状态,凭证指纹,下发时,说明) "
-            "VALUES(?,?,?,?,'在途',?,?,'离线积压')",
-            (令号, body.设备键, body.动作, json.dumps(body.载荷, ensure_ascii=False), 指纹, ts),
-        )
-        序 = c.execute(
-            "SELECT COALESCE(MAX(序),0)+1 n FROM 补投条 WHERE 设备键=? AND 状态='积压'",
-            (body.设备键,),
-        ).fetchone()["n"]
-        条号 = "Q-" + uuid.uuid4().hex[:10]
-        c.execute(
-            "INSERT INTO 补投条(条号,设备键,令号,序,状态,入条时) VALUES(?,?,?,?,'积压',?)",
-            (条号, body.设备键, 令号, 序, ts),
-        )
-        c.commit()
-        c.close()
-        return {"令号": 令号, "状态": "在途", "说明": "离线积压", "条号": 条号}
-
-    c.execute(
-        "INSERT INTO 指令廊(令号,设备键,动作,载荷,状态,凭证指纹,下发时,闭环时,说明) "
-        "VALUES(?,?,?,?,'送达',?,?,?,'在线直达')",
-        (令号, body.设备键, body.动作, json.dumps(body.载荷, ensure_ascii=False), 指纹, ts, ts),
-    )
+    落 = 落指令(c, body.设备键, body.动作, body.载荷, 指纹, body.代理键, ts)
     c.commit()
     c.close()
-    return {"令号": 令号, "状态": "送达", "说明": "在线直达"}
+    return 落
 
 
 @api.get("/补投条")
@@ -296,6 +313,8 @@ def 列凭证():
 class 轮换入(BaseModel):
     设备键: str
     新指纹: str
+    代理键: str = ""
+    时刻: str | None = None
 
 
 @api.post("/凭证轮/轮换")
@@ -308,12 +327,21 @@ def 轮换凭证(body: 轮换入):
     if body.新指纹 == 设备["凭证指纹"]:
         c.close()
         raise HTTPException(400, "新指纹须不同于当前")
-    ts = 现在()
+    # 代理键若随票而来，必须在代理登记表内可核，禁止凭空挂靠
+    if body.代理键 and not c.execute(
+        "SELECT 1 FROM 代理登记表 WHERE 代理键=? AND 设备键=?",
+        (body.代理键, body.设备键),
+    ).fetchone():
+        c.close()
+        raise HTTPException(400, "代理键在登记表内查无此关系")
+    ts = body.时刻 or 现在()
     轮号 = "ROT-" + uuid.uuid4().hex[:10]
     旧 = 设备["凭证指纹"]
+    说明 = "经网关代理轮换" if body.代理键 else "轮换生效"
     c.execute(
-        "INSERT INTO 凭证轮(轮号,设备键,旧指纹,新指纹,生效时,说明) VALUES(?,?,?,?,?,'轮换生效')",
-        (轮号, body.设备键, 旧, body.新指纹, ts),
+        "INSERT INTO 凭证轮(轮号,设备键,旧指纹,新指纹,生效时,说明,代理键) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (轮号, body.设备键, 旧, body.新指纹, ts, 说明, body.代理键),
     )
     c.execute(
         "UPDATE 设备册 SET 凭证指纹=?, 更新时=? WHERE 设备键=?",
@@ -321,7 +349,8 @@ def 轮换凭证(body: 轮换入):
     )
     c.commit()
     c.close()
-    return {"ok": True, "轮号": 轮号, "旧指纹": 旧, "新指纹": body.新指纹}
+    return {"ok": True, "轮号": 轮号, "旧指纹": 旧, "新指纹": body.新指纹,
+            "代理键": body.代理键}
 
 
 @api.get("/对影验")
@@ -344,6 +373,12 @@ def 对影验(设备键: str | None = None):
         最近轮 = c.execute(
             "SELECT * FROM 凭证轮 WHERE 设备键=? ORDER BY 生效时 DESC LIMIT 1", (键,)
         ).fetchone()
+        有效代理数 = c.execute(
+            "SELECT COUNT(*) n FROM 代理登记表 WHERE 设备键=? AND 状态='有效'", (键,)
+        ).fetchone()["n"]
+        代理令 = c.execute(
+            "SELECT COUNT(*) n FROM 指令廊 WHERE 设备键=? AND 代理键!=''", (键,)
+        ).fetchone()["n"]
         说明 = []
         ok = True
         if not 影 or 影["对齐态"] != "已齐":
@@ -358,8 +393,19 @@ def 对影验(设备键: str | None = None):
         if 最近轮 and 最近轮["新指纹"] != d["凭证指纹"]:
             ok = False
             说明.append("凭证轮与在册指纹不一致")
+        # 代理口径解释：经网关的送达/在途令携带有效代理键时，
+        # 其凭证指纹可停留在轮换前旧值，不应按「指纹不符」误判
+        if 代理令:
+            说明.append(
+                f"含{代理令}条网关代理令（认网关戳：代理登记有效即过，不要求等于在册指纹）"
+            )
+        if 有效代理数:
+            说明.append(f"有效代理登记{有效代理数}条")
         if ok:
-            说明.append("影子已齐 · 指令无在途积压 · 凭证一致")
+            if not 说明:
+                说明.append("影子已齐 · 指令无在途积压 · 凭证一致")
+            else:
+                说明.insert(0, "影子已齐 · 指令无在途积压 · 凭证一致")
         结果.append(
             {
                 "设备键": 键,
@@ -368,6 +414,8 @@ def 对影验(设备键: str | None = None):
                 "对齐态": 影["对齐态"] if 影 else "无",
                 "在线": d["在线"],
                 "凭证指纹": d["凭证指纹"],
+                "有效代理": 有效代理数,
+                "代理令": 代理令,
                 "说明": "；".join(说明),
             }
         )

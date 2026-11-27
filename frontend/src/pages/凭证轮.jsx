@@ -11,7 +11,7 @@ export default function 凭证轮() {
   return (
     <div>
       <h2 className="题">凭证轮</h2>
-      <p className="述">轮换后在册指纹切换；再用旧指纹下发会被拒令。不是站点 TLS 证更。</p>
+      <p className="述">轮换后在册指纹切换；再用旧指纹下发会被拒令。经网关代理的轮换带代理键同票。不是站点 TLS 证更。</p>
       <div className="行">
         <button
           className="主钮"
@@ -36,6 +36,7 @@ export default function 凭证轮() {
             <th>设备</th>
             <th>旧指纹</th>
             <th>新指纹</th>
+            <th>代理键</th>
             <th>生效时</th>
           </tr>
         </thead>
@@ -46,6 +47,7 @@ export default function 凭证轮() {
               <td>{r.设备键}</td>
               <td className="淡">{r.旧指纹}</td>
               <td className="好">{r.新指纹}</td>
+              <td className="淡">{r.代理键 || "—"}</td>
               <td className="淡">{r.生效时}</td>
             </tr>
           ))}

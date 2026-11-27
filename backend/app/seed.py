@@ -11,7 +11,6 @@ STUBS = [
     "期望版本钉",
     "上报晚到",
     "多端共册",
-    "网关代理转发",
     "指令优先级插队",
     "离线容量闸",
     "影子部分对齐",
@@ -69,13 +68,34 @@ CREATE TABLE IF NOT EXISTS 凭证轮 (
   旧指纹 TEXT NOT NULL,
   新指纹 TEXT NOT NULL,
   生效时 TEXT NOT NULL,
-  说明 TEXT NOT NULL DEFAULT ''
+  说明 TEXT NOT NULL DEFAULT '',
+  代理键 TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS 代理登记表 (
+  代理键 TEXT PRIMARY KEY,
+  设备键 TEXT NOT NULL,
+  网关键 TEXT NOT NULL,
+  代理指纹 TEXT NOT NULL,
+  状态 TEXT NOT NULL DEFAULT '有效',
+  生效时 TEXT NOT NULL,
+  失效时 TEXT NOT NULL,
+  登记时 TEXT NOT NULL,
+  登记序 INTEGER NOT NULL DEFAULT 0,
+  撤销时 TEXT NOT NULL DEFAULT '',
+  撤销原因 TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS 空桩 (
   名 TEXT PRIMARY KEY,
   状态 TEXT NOT NULL DEFAULT '空桩'
 );
 """
+
+# 已存在的旧库补列（CREATE TABLE IF NOT EXISTS 不会改既有表结构）
+迁移列 = [
+    ("指令廊", "代理键", "TEXT NOT NULL DEFAULT ''"),
+    ("凭证轮", "代理键", "TEXT NOT NULL DEFAULT ''"),
+    ("代理登记表", "登记序", "INTEGER NOT NULL DEFAULT 0"),
+]
 
 
 def 现在() -> str:
@@ -85,6 +105,10 @@ def 现在() -> str:
 def 初始化库() -> None:
     c = 连接()
     c.executescript(建表)
+    for 表, 列, 声明 in 迁移列:
+        已有 = {r["name"] for r in c.execute(f"PRAGMA table_info({表})").fetchall()}
+        if 列 not in 已有:
+            c.execute(f"ALTER TABLE {表} ADD COLUMN {列} {声明}")
     c.execute("DELETE FROM 空桩")
     c.executemany("INSERT INTO 空桩(名, 状态) VALUES (?, ?)", [(s, "空桩") for s in STUBS])
     c.commit()

@@ -11,7 +11,7 @@ export default function 指令廊() {
   return (
     <div>
       <h2 className="题">指令廊</h2>
-      <p className="述">在线直达为送达；离线入在途并进补投条；指纹不符即拒令。</p>
+      <p className="述">在线直达为送达；离线入在途并进补投条；指纹不符即拒令。经网关的令带代理键同票可核。</p>
       <div className="行">
         <button
           className="主钮"
@@ -39,6 +39,7 @@ export default function 指令廊() {
             <th>动作</th>
             <th>状态</th>
             <th>指纹</th>
+            <th>代理键</th>
             <th>说明</th>
           </tr>
         </thead>
@@ -50,6 +51,7 @@ export default function 指令廊() {
               <td>{r.动作}</td>
               <td className={r.状态 === "拒令" ? "坏" : r.状态 === "送达" ? "好" : "淡"}>{r.状态}</td>
               <td className="淡">{r.凭证指纹}</td>
+              <td className="淡">{r.代理键 || "—"}</td>
               <td className="淡">{r.说明}</td>
             </tr>
           ))}
